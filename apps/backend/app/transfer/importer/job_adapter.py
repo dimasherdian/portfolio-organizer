@@ -42,4 +42,3 @@ def copy_job_row(job_id: str, staging_db_path: str) -> None:
 @contextmanager
 def swap_guard(job_id: str) -> Iterator[None]:
     raise NotImplementedError("TODO (PDC9-07): threading.Lock saat swap")
-    yield
