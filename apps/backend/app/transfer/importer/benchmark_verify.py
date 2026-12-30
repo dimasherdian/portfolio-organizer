@@ -108,7 +108,7 @@ def build_dummy_staging(
     return staging_dir
 
 
-if __name__ == "__main__":  # wajib di Windows (spawn)
+if __name__ == "__main__":  
     FILE_COUNT = 300
     FILE_SIZE_MB = 4
     WORKER_COUNTS = (1, 2, 4)
@@ -120,7 +120,7 @@ if __name__ == "__main__":  # wajib di Windows (spawn)
             file_size_mb=FILE_SIZE_MB,
         )
         total_mb = FILE_COUNT * FILE_SIZE_MB
-        # Warm-up OS page cache agar perbandingan 1, 2, 4 worker adil
+
         bench_verify(staging, workers=1)
         print(
             f"System: {platform.system()} {platform.release()} | "
