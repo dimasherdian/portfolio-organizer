@@ -4,15 +4,28 @@ logic masing-masing modul ada di foldernya sendiri (app/routers, app/ingest, dst
 
 Jalankan dengan: uvicorn app.main:app --reload
 """
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app import db
 from app.routers import activities, portfolios
+from app.transfer.import_package import router as import_package_router
+from app.transfer.importer.swap_fs import recover_data
 
-app = FastAPI(title="Portfolio Organizer — Backend", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    recover_data(str(db.DATA_DIR))
+    yield
+
+
+app = FastAPI(title="Portfolio Organizer — Backend", version="0.1.0", lifespan=lifespan)
 
 app.include_router(activities.router)
 app.include_router(portfolios.router)
+app.include_router(import_package_router)
 # TODO (modul lain): daftarkan router modulmu di sini kalau bikin router baru,
 # contoh: dari app.search import router sebagai search_router, lalu app.include_router(search_router)
 
