@@ -1,58 +1,60 @@
-"""PDC-9 — Import Package (Transfer Masuk)
+"""PDC-9 — Import Package (Transfer Masuk).
 
-Terima `.portfolioorg` dari PDC-8, staging ke folder sementara, verifikasi checksum 100% cocok
-dengan manifest.json, baru swap atomik menggantikan data/ yang lama. Kalau verifikasi gagal di
-titik manapun, data lama TIDAK BOLEH ikut rusak/tertimpa (SPEC.md §5).
-
-Contoh implementasi (ganti NotImplementedError di bawah dengan versi serupa ini):
-
-    import hashlib, json, shutil, zipfile
-    from pathlib import Path
-
-    def stage_package(package_path: str, staging_dir: str) -> None:
-        with zipfile.ZipFile(package_path) as zf:
-            zf.extractall(staging_dir)
-
-    def verify_package(staging_dir: str) -> list[str]:
-        manifest = json.loads((Path(staging_dir) / "manifest.json").read_text())
-        bad_files = []
-        for entry in manifest["files"]:
-            file_path = Path(staging_dir) / entry["path"]
-            if not file_path.exists():
-                bad_files.append(entry["path"])
-                continue
-            actual_hash = hashlib.sha256(file_path.read_bytes()).hexdigest()
-            if actual_hash != entry["sha256"]:
-                bad_files.append(entry["path"])
-        return bad_files
-
-    def swap_in(staging_dir: str, data_dir: str) -> None:
-        backup_dir = f"{data_dir}.bak"
-        if Path(data_dir).exists():
-            shutil.move(data_dir, backup_dir)   # jangan hapus langsung, pindah dulu
-        try:
-            shutil.move(staging_dir, data_dir)
-        except Exception:
-            if Path(backup_dir).exists():
-                shutil.move(backup_dir, data_dir)  # rollback kalau swap gagal
-            raise
-        if Path(backup_dir).exists():
-            shutil.rmtree(backup_dir)  # baru hapus backup setelah swap benar-benar sukses
-
-Alur endpoint: stage_package -> verify_package (kalau ada bad_files, HAPUS staging_dir, jangan
-lanjut ke swap_in, kembalikan error ke user) -> swap_in hanya kalau verify_package() == [].
-
-Definition of Done untuk modul ini ada di GitHub Issue PDC-9, bukan di file ini.
+Facade publik (backward-compatible) dan endpoint FastAPI async untuk mengimpor
+arsip `.portfolioorg`. Logika inti berada di subfolder `importer/`.
 """
 
+import asyncio
 
-def stage_package(package_path: str, staging_dir: str) -> None:
-    raise NotImplementedError  # TODO (PDC-9): lihat contoh kode di atas
+from fastapi import APIRouter
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from app.transfer.importer.domain import PackageInvalidError, to_error_payload
+from app.transfer.importer.job_adapter import create_job
+from app.transfer.importer.stage_fs import stage_package
+from app.transfer.importer.swap_fs import swap_in
+from app.transfer.importer.use_case import JOB_TYPE, run_import
+from app.transfer.importer.verify_fs import verify_package
+
+router = APIRouter(prefix="/transfer", tags=["transfer"])
+_background_tasks: set[asyncio.Task[None]] = set()
+_PACKAGE_SUFFIX = ".portfolioorg"
 
 
-def verify_package(staging_dir: str) -> list[str]:
-    raise NotImplementedError  # TODO (PDC-9): lihat contoh kode di atas
+class ImportPackageIn(BaseModel):
+    package_path: str
 
 
-def swap_in(staging_dir: str, data_dir: str) -> None:
-    raise NotImplementedError  # TODO (PDC-9): lihat contoh kode di atas
+@router.post("/import", status_code=202)
+async def import_package_endpoint(payload: ImportPackageIn):
+    package_path = payload.package_path.strip()
+    if (
+        not package_path
+        or "\x00" in package_path
+        or not package_path.lower().endswith(_PACKAGE_SUFFIX)
+    ):
+        return JSONResponse(
+            status_code=400,
+            content=to_error_payload(
+                PackageInvalidError(
+                    "Path package harus berakhiran .portfolioorg.",
+                    {"package_path": payload.package_path},
+                )
+            ),
+        )
+
+    job_id = create_job(JOB_TYPE)
+    task = asyncio.create_task(run_import(job_id, package_path))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return {"job_id": job_id}
+
+
+__all__ = [
+    "ImportPackageIn",
+    "router",
+    "stage_package",
+    "swap_in",
+    "verify_package",
+]
