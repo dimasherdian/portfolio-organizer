@@ -10,14 +10,14 @@ try:
 except ImportError:
     SCHEMA_VERSION = 1
 
-from .domain import BackupFailedError, SchemaTooNewError
+from .domain import BackupFailedError, PackageInvalidError, SchemaTooNewError
 
 
 def check_staging_schema(staging_db_path: str) -> None:
     """Ensure the staged SQLite database schema version is supported."""
     db_file = Path(staging_db_path)
-    if not db_file.exists():
-        return
+    if not db_file.is_file():
+        raise PackageInvalidError("library.db wajib ada dalam package")
 
     conn = sqlite3.connect(db_file)
     try:

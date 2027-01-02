@@ -19,7 +19,11 @@ class ActivityIn(BaseModel):
 
 @router.on_event("startup")
 def _ensure_schema():
-    init_schema(get_connection())
+    conn = get_connection()
+    try:
+        init_schema(conn)
+    finally:
+        conn.close()
 
 
 @router.post("")
